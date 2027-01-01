@@ -1,0 +1,58 @@
+name: build-jinsb
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build.yml"
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: xcodebuild -version && xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Generate inline source
+        run: python3 tools/make_source.py source --inline jinsb/default_source.json
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild \
+            -project jinsb.xcodeproj \
+            -scheme jinsb \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            ARCHS=arm64e \
+            ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee build.log
+
+      - name: Add payload dylib
+        run: cp payload/libHeiTaoA.dylib build/Build/Products/Release-iphoneos/jinsb.app/
+
+      - name: Package IPA
+        if: success()
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/jinsb.app dist/Payload/
+          cd dist
+          zip -qry ../jinsb-unsigned.ipa Payload
+          ls -l ../jinsb-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: jinsb-ipa
+          path: jinsb-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: build.log
